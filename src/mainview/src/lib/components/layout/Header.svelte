@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button } from "bits-ui";
-  import { Minus, Square, X } from "@lucide/svelte";
+import { Minus, Square, X } from "@lucide/svelte";
+import { Button } from "bits-ui";
 </script>
 
 <header

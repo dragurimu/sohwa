@@ -1,217 +1,230 @@
 <script lang="ts">
-	import { onMount } from "svelte";
+import { onMount } from "svelte";
+import type { CommitHistoryEntry } from "$lib/electrobun-rpc";
+import {
+	commitChanges,
+	getCommitHistory,
+	getFileAtCommit,
+	getFileDiff,
+	readVaultFile,
+	stageAll,
+	stageFile,
+	unstageAll,
+	unstageFile,
+} from "$lib/git-client";
+import {
+	refreshRepoState,
+	repoError,
+	repoLoading,
+	repoState,
+} from "$lib/stores/repo-state";
+import { flushAllAutosaves, selectedFilePath } from "$lib/stores/workspace";
+import { dictionary } from "$lib/translations";
 
-	import {
-		commitChanges,
-		getCommitHistory,
-		getFileAtCommit,
-		getFileDiff,
-		readVaultFile,
-		stageAll,
-		stageFile,
-		unstageAll,
-		unstageFile
-	} from "$lib/git-client";
-	import type { CommitHistoryEntry } from "$lib/electrobun-rpc";
-	import { dictionary } from "$lib/translations";
-	import { refreshRepoState, repoError, repoLoading, repoState } from "$lib/stores/repo-state";
-	import { flushAllAutosaves, selectedFilePath } from "$lib/stores/workspace";
+type TabMode = "changes" | "history";
 
-	type TabMode = "changes" | "history";
+let activeTab = $state<TabMode>("changes");
+let commitMessage = $state("");
+let commitError = $state<string | null>(null);
+let committing = $state(false);
+let changeFilter = $state<"all" | "staged" | "unstaged">("all");
+let changeSearch = $state("");
+let changeLimit = $state(150);
+let historyLimit = $state(30);
 
-	let activeTab = $state<TabMode>("changes");
-	let commitMessage = $state("");
-	let commitError = $state<string | null>(null);
-	let committing = $state(false);
-	let changeFilter = $state<"all" | "staged" | "unstaged">("all");
-	let changeSearch = $state("");
-	let changeLimit = $state(150);
-	let historyLimit = $state(30);
+let selectedChangePath = $state("");
+let diffLoading = $state(false);
+let diffError = $state<string | null>(null);
+let diffText = $state("");
 
-	let selectedChangePath = $state("");
-	let diffLoading = $state(false);
-	let diffError = $state<string | null>(null);
-	let diffText = $state("");
+let historyLoading = $state(false);
+let historyError = $state<string | null>(null);
+let historyEntries = $state<CommitHistoryEntry[]>([]);
+let selectedHistoryOid = $state("");
+let historyDiffLoading = $state(false);
+let historyDiffError = $state<string | null>(null);
+let historyDiffText = $state("");
 
-	let historyLoading = $state(false);
-	let historyError = $state<string | null>(null);
-	let historyEntries = $state<CommitHistoryEntry[]>([]);
-	let selectedHistoryOid = $state("");
-	let historyDiffLoading = $state(false);
-	let historyDiffError = $state<string | null>(null);
-	let historyDiffText = $state("");
+function changeLabel(change: {
+	staged: boolean;
+	unstaged: boolean;
+	untracked: boolean;
+	deleted: boolean;
+}) {
+	if (change.untracked) return $dictionary.changeNew;
+	if (change.deleted) return $dictionary.changeDeleted;
+	if (change.staged && change.unstaged) return $dictionary.changeStagedModified;
+	if (change.staged) return $dictionary.staged;
+	if (change.unstaged) return $dictionary.changeModified;
+	return $dictionary.changeClean;
+}
 
-	function changeLabel(change: { staged: boolean; unstaged: boolean; untracked: boolean; deleted: boolean }) {
-		if (change.untracked) return $dictionary.changeNew;
-		if (change.deleted) return $dictionary.changeDeleted;
-		if (change.staged && change.unstaged) return $dictionary.changeStagedModified;
-		if (change.staged) return $dictionary.staged;
-		if (change.unstaged) return $dictionary.changeModified;
-		return $dictionary.changeClean;
-	}
+function filteredChanges() {
+	const normalized = changeSearch.trim().toLowerCase();
+	return $repoState.changes.filter((change) => {
+		if (changeFilter === "staged" && !change.staged) return false;
+		if (changeFilter === "unstaged" && !change.unstaged) return false;
+		if (!normalized) return true;
+		return change.path.toLowerCase().includes(normalized);
+	});
+}
 
-	function filteredChanges() {
-		const normalized = changeSearch.trim().toLowerCase();
-		return $repoState.changes.filter((change) => {
-			if (changeFilter === "staged" && !change.staged) return false;
-			if (changeFilter === "unstaged" && !change.unstaged) return false;
-			if (!normalized) return true;
-			return change.path.toLowerCase().includes(normalized);
-		});
-	}
+function visibleHistory() {
+	return historyEntries.slice(0, historyLimit);
+}
 
-	function visibleChanges() {
-		return filteredChanges().slice(0, changeLimit);
-	}
+function stagedCount() {
+	return $repoState.changes.filter((change) => change.staged).length;
+}
 
-	function visibleHistory() {
-		return historyEntries.slice(0, historyLimit);
-	}
+function unstagedCount() {
+	return $repoState.changes.filter((change) => change.unstaged).length;
+}
 
-	function stagedCount() {
-		return $repoState.changes.filter((change) => change.staged).length;
-	}
+function formatDate(timestamp: number) {
+	return new Date(timestamp * 1000).toLocaleString();
+}
 
-	function unstagedCount() {
-		return $repoState.changes.filter((change) => change.unstaged).length;
-	}
+function unifiedDiffText(oldContent: string, newContent: string) {
+	const oldLines = oldContent.replace(/\r\n/g, "\n").split("\n");
+	const newLines = newContent.replace(/\r\n/g, "\n").split("\n");
+	const out: string[] = ["--- HEAD", "+++ WORKDIR"];
 
-	function formatDate(timestamp: number) {
-		return new Date(timestamp * 1000).toLocaleString();
-	}
-
-	function unifiedDiffText(oldContent: string, newContent: string) {
-		const oldLines = oldContent.replace(/\r\n/g, "\n").split("\n");
-		const newLines = newContent.replace(/\r\n/g, "\n").split("\n");
-		const out: string[] = ["--- HEAD", "+++ WORKDIR"];
-
-		let i = 0;
-		let j = 0;
-		while (i < oldLines.length || j < newLines.length) {
-			const oldLine = oldLines[i];
-			const newLine = newLines[j];
-			if (oldLine === newLine) {
-				out.push(` ${oldLine ?? ""}`);
+	let i = 0;
+	let j = 0;
+	while (i < oldLines.length || j < newLines.length) {
+		const oldLine = oldLines[i];
+		const newLine = newLines[j];
+		if (oldLine === newLine) {
+			out.push(` ${oldLine ?? ""}`);
+			i += 1;
+			j += 1;
+		} else {
+			if (i < oldLines.length) {
+				out.push(`-${oldLine ?? ""}`);
 				i += 1;
+			}
+			if (j < newLines.length) {
+				out.push(`+${newLine ?? ""}`);
 				j += 1;
-			} else {
-				if (i < oldLines.length) {
-					out.push(`-${oldLine ?? ""}`);
-					i += 1;
-				}
-				if (j < newLines.length) {
-					out.push(`+${newLine ?? ""}`);
-					j += 1;
-				}
 			}
 		}
-
-		return out.join("\n");
 	}
 
-	async function loadHistory() {
-		historyLoading = true;
-		historyError = null;
-		try {
-			historyLimit = 30;
-			historyEntries = await getCommitHistory();
-		} catch (error) {
-			historyError = error instanceof Error ? error.message : $dictionary.errorLoadingHistory;
-		} finally {
-			historyLoading = false;
-		}
-	}
+	return out.join("\n");
+}
 
-	async function loadDiff(path: string) {
-		diffLoading = true;
-		diffError = null;
-		try {
-			const result = await getFileDiff(path);
-			diffText = unifiedDiffText(result.oldContent, result.newContent);
-		} catch (error) {
-			diffError = error instanceof Error ? error.message : $dictionary.errorLoadingDiff;
-			diffText = "";
-		} finally {
-			diffLoading = false;
-		}
+async function loadHistory() {
+	historyLoading = true;
+	historyError = null;
+	try {
+		historyLimit = 30;
+		historyEntries = await getCommitHistory();
+	} catch (error) {
+		historyError =
+			error instanceof Error ? error.message : $dictionary.errorLoadingHistory;
+	} finally {
+		historyLoading = false;
 	}
+}
 
-	async function selectChange(path: string) {
-		selectedChangePath = path;
-		await loadDiff(path);
+async function loadDiff(path: string) {
+	diffLoading = true;
+	diffError = null;
+	try {
+		const result = await getFileDiff(path);
+		diffText = unifiedDiffText(result.oldContent, result.newContent);
+	} catch (error) {
+		diffError =
+			error instanceof Error ? error.message : $dictionary.errorLoadingDiff;
+		diffText = "";
+	} finally {
+		diffLoading = false;
 	}
+}
 
-	async function toggleStage(path: string, staged: boolean) {
-		if (staged) await unstageFile(path);
-		else await stageFile(path);
+async function selectChange(path: string) {
+	selectedChangePath = path;
+	await loadDiff(path);
+}
+
+async function toggleStage(path: string, staged: boolean) {
+	if (staged) await unstageFile(path);
+	else await stageFile(path);
+	await refreshRepoState();
+	if (selectedChangePath === path) await loadDiff(path);
+}
+
+async function stageAllChanges() {
+	await stageAll();
+	await refreshRepoState();
+}
+
+async function unstageAllChanges() {
+	await unstageAll();
+	await refreshRepoState();
+}
+
+async function commitStaged() {
+	commitError = null;
+	try {
+		await flushAllAutosaves();
+		committing = true;
+		await commitChanges(commitMessage);
+		commitMessage = "";
 		await refreshRepoState();
-		if (selectedChangePath === path) await loadDiff(path);
+		await loadHistory();
+	} catch (error) {
+		commitError =
+			error instanceof Error ? error.message : $dictionary.errorCreatingCommit;
+	} finally {
+		committing = false;
 	}
+}
 
-	async function stageAllChanges() {
-		await stageAll();
-		await refreshRepoState();
-	}
-
-	async function unstageAllChanges() {
-		await unstageAll();
-		await refreshRepoState();
-	}
-
-	async function commitStaged() {
-		commitError = null;
-		try {
-			await flushAllAutosaves();
-			committing = true;
-			await commitChanges(commitMessage);
-			commitMessage = "";
-			await refreshRepoState();
-			await loadHistory();
-		} catch (error) {
-			commitError = error instanceof Error ? error.message : $dictionary.errorCreatingCommit;
-		} finally {
-			committing = false;
+async function selectHistory(entry: CommitHistoryEntry) {
+	selectedHistoryOid = entry.oid;
+	historyDiffLoading = true;
+	historyDiffError = null;
+	try {
+		const path = $selectedFilePath;
+		if (!path) {
+			historyDiffText = $dictionary.selectFileForCommitDiff;
+			return;
 		}
-	}
 
-	async function selectHistory(entry: CommitHistoryEntry) {
-		selectedHistoryOid = entry.oid;
-		historyDiffLoading = true;
-		historyDiffError = null;
-		try {
-			const path = $selectedFilePath;
-			if (!path) {
-				historyDiffText = $dictionary.selectFileForCommitDiff;
-				return;
-			}
-
-			const [{ content: commitContent }, { content: currentContent }] = await Promise.all([
+		const [{ content: commitContent }, { content: currentContent }] =
+			await Promise.all([
 				getFileAtCommit(path, entry.oid),
-				readVaultFile(path)
+				readVaultFile(path),
 			]);
 
-			historyDiffText = unifiedDiffText(commitContent, currentContent);
-		} catch (error) {
-			historyDiffError = error instanceof Error ? error.message : $dictionary.errorComparingCommit;
-		} finally {
-			historyDiffLoading = false;
-		}
+		historyDiffText = unifiedDiffText(commitContent, currentContent);
+	} catch (error) {
+		historyDiffError =
+			error instanceof Error ? error.message : $dictionary.errorComparingCommit;
+	} finally {
+		historyDiffLoading = false;
 	}
+}
 
-	onMount(() => {
-		void loadHistory();
-		const unsubscribe = repoState.subscribe((state) => {
-			if (selectedChangePath && !state.changes.some((item) => item.path === selectedChangePath)) {
-				selectedChangePath = "";
-				diffText = "";
-			}
-		});
-		return () => unsubscribe();
+onMount(() => {
+	void loadHistory();
+	const unsubscribe = repoState.subscribe((state) => {
+		if (
+			selectedChangePath &&
+			!state.changes.some((item) => item.path === selectedChangePath)
+		) {
+			selectedChangePath = "";
+			diffText = "";
+		}
 	});
+	return () => unsubscribe();
+});
 
-	$effect(() => {
-		changeLimit = 150;
-	});
+$effect(() => {
+	changeLimit = 150;
+});
 </script>
 
 <div class="min-h-0 h-full flex flex-col">

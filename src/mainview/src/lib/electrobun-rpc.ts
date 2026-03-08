@@ -194,14 +194,24 @@ export type AppRPCSchema = {
 
 export type AppRPCClient = {
 	request: {
-		ensureRepo: (params: RepoParams) => Promise<{ vaultPath: string; initialized: boolean }>;
+		ensureRepo: (
+			params: RepoParams,
+		) => Promise<{ vaultPath: string; initialized: boolean }>;
 		getRepoState: (params: RepoParams) => Promise<RepoState>;
-		readFile: (params: ReadFileParams) => Promise<{ path: string; content: string }>;
+		readFile: (
+			params: ReadFileParams,
+		) => Promise<{ path: string; content: string }>;
 		writeFile: (params: WriteFileParams) => Promise<{ path: string }>;
 		stageFile: (params: StageParams) => Promise<{ path: string; staged: true }>;
-		unstageFile: (params: StageParams) => Promise<{ path: string; staged: false }>;
-		commit: (params: CommitParams) => Promise<{ oid: string; shortOid: string; message: string }>;
-		deleteFile: (params: StageParams) => Promise<{ path: string; deleted: true }>;
+		unstageFile: (
+			params: StageParams,
+		) => Promise<{ path: string; staged: false }>;
+		commit: (
+			params: CommitParams,
+		) => Promise<{ oid: string; shortOid: string; message: string }>;
+		deleteFile: (
+			params: StageParams,
+		) => Promise<{ path: string; deleted: true }>;
 		getFileDiff: (params: DiffParams) => Promise<{
 			path: string;
 			oldContent: string;
@@ -210,10 +220,18 @@ export type AppRPCClient = {
 		}>;
 		stageAll: (params: RepoParams) => Promise<{ count: number }>;
 		unstageAll: (params: RepoParams) => Promise<{ count: number }>;
-		getHistory: (params: RepoParams) => Promise<{ entries: CommitHistoryEntry[] }>;
-		renameFile: (params: RenameFileParams) => Promise<{ fromPath: string; toPath: string }>;
-		getFileAtCommit: (params: FileAtCommitParams) => Promise<{ path: string; oid: string; content: string }>;
-		searchContent: (params: SearchContentParams) => Promise<{ query: string; matches: SearchContentMatch[] }>;
+		getHistory: (
+			params: RepoParams,
+		) => Promise<{ entries: CommitHistoryEntry[] }>;
+		renameFile: (
+			params: RenameFileParams,
+		) => Promise<{ fromPath: string; toPath: string }>;
+		getFileAtCommit: (
+			params: FileAtCommitParams,
+		) => Promise<{ path: string; oid: string; content: string }>;
+		searchContent: (
+			params: SearchContentParams,
+		) => Promise<{ query: string; matches: SearchContentMatch[] }>;
 	};
 	send: {
 		closeWindow: () => void;
@@ -235,8 +253,8 @@ async function createRpcClient(): Promise<AppRPCClient | null> {
 	const rpc = Electroview.defineRPC<AppRPCSchema>({
 		handlers: {
 			requests: {},
-			messages: {}
-		}
+			messages: {},
+		},
 	});
 
 	new Electroview({ rpc });

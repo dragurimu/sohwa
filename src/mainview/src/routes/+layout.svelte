@@ -1,372 +1,343 @@
 <script lang="ts">
-	import "../app.css";
+import "../app.css";
 
-	import { onMount } from "svelte";
-	import { get } from "svelte/store";
-	import { Command, Dialog } from "bits-ui";
-	import {
-		BookOpen,
-		ChevronDown,
-		ChevronRight,
-		Cloud,
-		FilePlus2,
-		Files,
-		GitBranch,
-		Settings,
-		Pencil,
-		Search,
-		Trash2
-	} from "@lucide/svelte";
+import {
+	BookOpen,
+	Cloud,
+	Files,
+	GitBranch,
+	Search,
+	Settings,
+} from "@lucide/svelte";
+import { Dialog } from "bits-ui";
+import { onMount } from "svelte";
+import { get } from "svelte/store";
 
-	import Header from "$lib/components/Header.svelte";
-	import SourceControlPanel from "$lib/components/SourceControlPanel.svelte";
-	import { setupWindowControls } from "$lib/window-controls";
-	import { deleteVaultFile, renameFile, searchContent, writeVaultFile } from "$lib/git-client";
-	import { dictionary, locale, type Locale } from "$lib/translations";
-	import {
-		bootstrapRepoState,
-		repoError,
-		repoLoading,
-		repoState,
-		refreshRepoState
-	} from "$lib/stores/repo-state";
-	import {
-		cursorState,
-		documents,
-		hydrateWorkspaceSession,
-		openFile,
-		selectedFilePath,
-		syncWorkspaceWithFiles
-	} from "$lib/stores/workspace";
+import {
+	Header,
+	SearchDialog,
+	SettingsDialog,
+	SourceControlPanel,
+	WorkspaceExplorer,
+} from "$lib/components";
+import {
+	deleteVaultFile,
+	renameFile,
+	searchContent,
+	writeVaultFile,
+} from "$lib/git-client";
+import {
+	applyUiPreferences as applyLayoutUiPreferences,
+	contentMetrics as calculateContentMetrics,
+	fileTypeLabel as getFileTypeLabel,
+	normalizeInputPath,
+	togglePathSet,
+} from "$lib/layout/controller";
+import { readStorageJson, writeStorageJson } from "$lib/storage";
+import {
+	bootstrapRepoState,
+	refreshRepoState,
+	repoError,
+	repoLoading,
+	repoState,
+} from "$lib/stores/repo-state";
+import {
+	cursorState,
+	documents,
+	hydrateWorkspaceSession,
+	openFile,
+	selectedFilePath,
+	syncWorkspaceWithFiles,
+} from "$lib/stores/workspace";
+import { dictionary, type Locale, locale } from "$lib/translations";
+import { setupWindowControls } from "$lib/window-controls";
 
-	let { children } = $props();
+type SearchMatch = {
+	path: string;
+	line: number;
+	column: number;
+	preview: string;
+};
 
-	let collapsedFolders = $state(new Set<string>());
-	let workspaceVisible = $state(true);
-	let searchDialogOpen = $state(false);
-	let sourceControlDialogOpen = $state(false);
-	let settingsDialogOpen = $state(false);
-	let cloudDialogOpen = $state(false);
-	let searchQuery = $state("");
-	let searchMatches = $state<Array<{ path: string; line: number; column: number; preview: string }>>([]);
-	let searchLoading = $state(false);
+let { children } = $props();
 
-	let createDialogOpen = $state(false);
-	let renameDialogOpen = $state(false);
-	let deleteDialogOpen = $state(false);
+let collapsedFolders = $state(new Set<string>());
+let workspaceVisible = $state(true);
+let searchDialogOpen = $state(false);
+let sourceControlDialogOpen = $state(false);
+let settingsDialogOpen = $state(false);
+let cloudDialogOpen = $state(false);
+let searchQuery = $state("");
+let searchMatches = $state<SearchMatch[]>([]);
+let searchLoading = $state(false);
+let searchRequestId = 0;
 
-	let creatingFile = $state(false);
-	let renamingFile = $state(false);
-	let deletingFile = $state(false);
+let createDialogOpen = $state(false);
+let renameDialogOpen = $state(false);
+let deleteDialogOpen = $state(false);
 
-	let createPathInput = $state("notes/new-note.md");
-	let renameFromInput = $state("");
-	let renameToInput = $state("");
+let creatingFile = $state(false);
+let renamingFile = $state(false);
+let deletingFile = $state(false);
 
-	let themeMode = $state<"light" | "dark" | "system">("system");
-	let editorFontSize = $state(14);
-	let editorTabSize = $state(2);
-	let editorLineHeight = $state<"compact" | "comfortable" | "spacious">("comfortable");
-	let editorWrap = $state<"wrap" | "nowrap">("wrap");
+let createPathInput = $state("notes/new-note.md");
+let renameFromInput = $state("");
+let renameToInput = $state("");
 
-	const FONT_SIZE_OPTIONS = [12, 14, 16, 18];
-	const TAB_SIZE_OPTIONS = [2, 4, 8];
+let themeMode = $state<"light" | "dark" | "system">("system");
+let editorFontSize = $state(14);
+let editorTabSize = $state(2);
+let editorLineHeight = $state<"compact" | "comfortable" | "spacious">(
+	"comfortable",
+);
+let editorWrap = $state<"wrap" | "nowrap">("wrap");
 
-	const UI_STORAGE_KEY = "sohwa.layout.v1";
+const UI_STORAGE_KEY = "sohwa.layout.v1";
 
-	type ExplorerEntry = {
-		path: string;
-		name: string;
-		depth: number;
-		isFile: boolean;
+function currentDocContent() {
+	const path = $selectedFilePath;
+	if (!path) return "";
+	return $documents[path]?.content ?? "";
+}
+
+function contentMetrics(text: string) {
+	return calculateContentMetrics(text);
+}
+
+function fileTypeLabel(path: string) {
+	return getFileTypeLabel(path, {
+		plainText: $dictionary.plainText,
+		markdown: $dictionary.markdown,
+	});
+}
+
+function applyUiPreferences() {
+	applyLayoutUiPreferences({
+		editorFontSize,
+		editorTabSize,
+		editorLineHeight,
+		editorWrap,
+		themeMode,
+	});
+}
+
+function toggleFolder(path: string) {
+	collapsedFolders = togglePathSet(collapsedFolders, path);
+}
+
+function openRenameDialog(path?: string) {
+	const target = path ?? get(selectedFilePath);
+	if (!target) return;
+	renameFromInput = target;
+	renameToInput = target;
+	renameDialogOpen = true;
+}
+
+function openDeleteDialog() {
+	if (!get(selectedFilePath)) return;
+	deleteDialogOpen = true;
+}
+
+async function createNewFile() {
+	const targetPath = normalizeInputPath(createPathInput);
+	if (!targetPath) return;
+
+	creatingFile = true;
+	try {
+		await writeVaultFile(targetPath, "");
+		await refreshRepoState();
+		await openFile(targetPath);
+		createDialogOpen = false;
+	} finally {
+		creatingFile = false;
+	}
+}
+
+async function renameSelected() {
+	const fromPath = normalizeInputPath(renameFromInput);
+	const toPath = normalizeInputPath(renameToInput);
+	if (!fromPath || !toPath) return;
+
+	renamingFile = true;
+	try {
+		await renameFile(fromPath, toPath);
+		await refreshRepoState();
+		await openFile(toPath);
+		renameDialogOpen = false;
+	} finally {
+		renamingFile = false;
+	}
+}
+
+async function deleteSelected() {
+	const targetPath = get(selectedFilePath);
+	if (!targetPath) return;
+
+	deletingFile = true;
+	try {
+		await deleteVaultFile(targetPath);
+		await refreshRepoState();
+		deleteDialogOpen = false;
+	} finally {
+		deletingFile = false;
+	}
+}
+
+onMount(() => {
+	const uiState = readStorageJson<{
+		workspaceVisible?: boolean;
+		collapsedFolders?: string[];
+	}>(UI_STORAGE_KEY);
+	if (uiState) {
+		if (typeof uiState.workspaceVisible === "boolean")
+			workspaceVisible = uiState.workspaceVisible;
+		if (Array.isArray(uiState.collapsedFolders))
+			collapsedFolders = new Set(uiState.collapsedFolders);
+	}
+
+	const settingsState = readStorageJson<{
+		themeMode?: "light" | "dark" | "system";
+		editorFontSize?: number;
+		editorTabSize?: number;
+		editorLineHeight?: "compact" | "comfortable" | "spacious";
+		editorWrap?: boolean | "wrap" | "nowrap";
+		locale?: Locale;
+	}>("sohwa.settings.v1");
+	if (settingsState) {
+		if (settingsState.themeMode) themeMode = settingsState.themeMode;
+		if (typeof settingsState.editorFontSize === "number")
+			editorFontSize = settingsState.editorFontSize;
+		if (
+			typeof settingsState.editorTabSize === "number" &&
+			[2, 4, 8].includes(settingsState.editorTabSize)
+		)
+			editorTabSize = settingsState.editorTabSize;
+		if (settingsState.editorLineHeight)
+			editorLineHeight = settingsState.editorLineHeight;
+		if (
+			settingsState.editorWrap === "wrap" ||
+			settingsState.editorWrap === "nowrap"
+		)
+			editorWrap = settingsState.editorWrap;
+		if (settingsState.editorWrap === true) editorWrap = "wrap";
+		if (settingsState.editorWrap === false) editorWrap = "nowrap";
+		if (settingsState.locale === "en" || settingsState.locale === "es")
+			locale.set(settingsState.locale);
+	}
+
+	applyUiPreferences();
+
+	setupWindowControls();
+	bootstrapRepoState();
+
+	let workspaceHydrated = false;
+	const unsubscribe = repoState.subscribe((state) => {
+		if (!state.initialized) return;
+		syncWorkspaceWithFiles(state.files);
+		if (!workspaceHydrated) {
+			workspaceHydrated = true;
+			void hydrateWorkspaceSession();
+		}
+	});
+
+	let refreshInFlight = false;
+	const safeRefreshRepoState = async () => {
+		if (refreshInFlight) return;
+		refreshInFlight = true;
+		try {
+			await refreshRepoState();
+		} finally {
+			refreshInFlight = false;
+		}
 	};
 
-	function vaultName(vaultPath: string) {
-		if (!vaultPath) return "SohwaVault";
-		const parts = vaultPath.split(/[/\\]+/).filter(Boolean);
-		return parts.at(-1) ?? "SohwaVault";
-	}
-
-	function currentDocContent() {
-		const path = $selectedFilePath;
-		if (!path) return "";
-		return $documents[path]?.content ?? "";
-	}
-
-	function contentMetrics(text: string) {
-		const normalized = text.replace(/\r\n/g, "\n");
-		const words = normalized.trim().length ? normalized.trim().split(/\s+/).length : 0;
-		const chars = normalized.length;
-		return { words, chars };
-	}
-
-	function fileTypeLabel(path: string) {
-		if (!path) return $dictionary.plainText;
-		if (/\.(md|markdown|mdx)$/i.test(path)) return $dictionary.markdown;
-		if (/\.txt$/i.test(path)) return $dictionary.plainText;
-
-		const ext = path.split(".").at(-1);
-		if (!ext || ext === path) return $dictionary.plainText;
-		return ext.toUpperCase();
-	}
-
-	function buildExplorerEntries(files: string[]) {
-		type Node = { name: string; path: string; files: string[]; folders: Map<string, Node> };
-		const root: Node = { name: "", path: "", files: [], folders: new Map() };
-
-		for (const item of files) {
-			const parts = item.split("/");
-			let current = root;
-			for (let i = 0; i < parts.length - 1; i += 1) {
-				const folder = parts[i];
-				const nextPath = current.path ? `${current.path}/${folder}` : folder;
-				if (!current.folders.has(folder)) {
-					current.folders.set(folder, { name: folder, path: nextPath, files: [], folders: new Map() });
-				}
-				current = current.folders.get(folder)!;
-			}
-			current.files.push(item);
+	const timer = setInterval(() => {
+		if (document.visibilityState === "visible") {
+			void safeRefreshRepoState();
 		}
+	}, 3000);
 
-		const out: ExplorerEntry[] = [];
-		const walk = (node: Node, depth: number) => {
-			const folders = Array.from(node.folders.values()).sort((a, b) => a.name.localeCompare(b.name));
-			const fileEntries = node.files
-				.map((path) => ({ path, name: path.split("/").at(-1) ?? path }))
-				.sort((a, b) => a.name.localeCompare(b.name));
-
-			for (const folder of folders) {
-				out.push({ path: folder.path, name: folder.name, depth, isFile: false });
-				if (!collapsedFolders.has(folder.path)) walk(folder, depth + 1);
-			}
-
-			for (const file of fileEntries) {
-				out.push({ path: file.path, name: file.name, depth, isFile: true });
-			}
-		};
-
-		walk(root, 0);
-		return out;
-	}
-
-	function fileSearchResults(query: string, files: string[]) {
-		const normalized = query.trim().toLowerCase();
-		if (!normalized) return files.slice(0, 80);
-		return files.filter((file) => file.toLowerCase().includes(normalized)).slice(0, 80);
-	}
-
-	function applyUiPreferences() {
-		if (typeof document === "undefined") return;
-		const root = document.documentElement;
-		root.style.setProperty("--sohwa-editor-font-size", `${editorFontSize}px`);
-		root.style.setProperty("--sohwa-editor-tab-size", `${editorTabSize}`);
-		root.style.setProperty(
-			"--sohwa-editor-line-height",
-			editorLineHeight === "compact" ? "1.5" : editorLineHeight === "spacious" ? "2" : "1.75"
-		);
-		root.style.setProperty("--sohwa-editor-white-space", editorWrap === "wrap" ? "pre-wrap" : "pre");
-		root.style.setProperty("--sohwa-editor-overflow-wrap", editorWrap === "wrap" ? "break-word" : "normal");
-
-		const prefersDark =
-			typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-		const resolvedTheme = themeMode === "system" ? (prefersDark ? "dark" : "light") : themeMode;
-		root.setAttribute("data-theme", resolvedTheme);
-		root.classList.toggle("dark", resolvedTheme === "dark");
-	}
-
-	function toggleFolder(path: string) {
-		const next = new Set(collapsedFolders);
-		if (next.has(path)) next.delete(path);
-		else next.add(path);
-		collapsedFolders = next;
-	}
-
-	function openRenameDialog(path?: string) {
-		const target = path ?? get(selectedFilePath);
-		if (!target) return;
-		renameFromInput = target;
-		renameToInput = target;
-		renameDialogOpen = true;
-	}
-
-	function openDeleteDialog() {
-		if (!get(selectedFilePath)) return;
-		deleteDialogOpen = true;
-	}
-
-	async function createNewFile() {
-		const path = createPathInput.trim().replace(/\\/g, "/");
-		if (!path) return;
-
-		creatingFile = true;
-		try {
-			await writeVaultFile(path, "");
-			await refreshRepoState();
-			await openFile(path);
-			createDialogOpen = false;
-		} finally {
-			creatingFile = false;
+	const onVisibilityChange = () => {
+		if (document.visibilityState === "visible") {
+			void safeRefreshRepoState();
 		}
-	}
+	};
 
-	async function renameSelected() {
-		const fromPath = renameFromInput.trim().replace(/\\/g, "/");
-		const toPath = renameToInput.trim().replace(/\\/g, "/");
-		if (!fromPath || !toPath) return;
-
-		renamingFile = true;
-		try {
-			await renameFile(fromPath, toPath);
-			await refreshRepoState();
-			await openFile(toPath);
-			renameDialogOpen = false;
-		} finally {
-			renamingFile = false;
+	const onKeyDown = (event: KeyboardEvent) => {
+		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
+			event.preventDefault();
+			searchDialogOpen = true;
 		}
-	}
+	};
 
-	async function deleteSelected() {
-		const path = get(selectedFilePath);
-		if (!path) return;
+	window.addEventListener("keydown", onKeyDown);
+	document.addEventListener("visibilitychange", onVisibilityChange);
 
-		deletingFile = true;
-		try {
-			await deleteVaultFile(path);
-			await refreshRepoState();
-			deleteDialogOpen = false;
-		} finally {
-			deletingFile = false;
-		}
-	}
+	return () => {
+		clearInterval(timer);
+		window.removeEventListener("keydown", onKeyDown);
+		document.removeEventListener("visibilitychange", onVisibilityChange);
+		unsubscribe();
+	};
+});
 
-	onMount(() => {
-		try {
-			const raw = window.localStorage.getItem(UI_STORAGE_KEY);
-			if (raw) {
-				const parsed = JSON.parse(raw) as {
-					workspaceVisible?: boolean;
-					collapsedFolders?: string[];
-				};
-
-				if (typeof parsed.workspaceVisible === "boolean") workspaceVisible = parsed.workspaceVisible;
-				if (Array.isArray(parsed.collapsedFolders)) collapsedFolders = new Set(parsed.collapsedFolders);
-			}
-		} catch {
-			// ignore malformed UI state
-		}
-
-		try {
-			const settingsRaw = window.localStorage.getItem("sohwa.settings.v1");
-			if (settingsRaw) {
-				const parsed = JSON.parse(settingsRaw) as {
-					themeMode?: "light" | "dark" | "system";
-					editorFontSize?: number;
-					editorTabSize?: number;
-					editorLineHeight?: "compact" | "comfortable" | "spacious";
-					editorWrap?: boolean | "wrap" | "nowrap";
-					locale?: Locale;
-				};
-				if (parsed.themeMode) themeMode = parsed.themeMode;
-				if (typeof parsed.editorFontSize === "number") editorFontSize = parsed.editorFontSize;
-				if (typeof parsed.editorTabSize === "number" && TAB_SIZE_OPTIONS.includes(parsed.editorTabSize)) editorTabSize = parsed.editorTabSize;
-				if (parsed.editorLineHeight) editorLineHeight = parsed.editorLineHeight;
-				if (parsed.editorWrap === "wrap" || parsed.editorWrap === "nowrap") editorWrap = parsed.editorWrap;
-				if (parsed.editorWrap === true) editorWrap = "wrap";
-				if (parsed.editorWrap === false) editorWrap = "nowrap";
-				if (parsed.locale === "en" || parsed.locale === "es") locale.set(parsed.locale);
-			}
-		} catch {
-			// ignore malformed settings state
-		}
-
-		applyUiPreferences();
-
-		setupWindowControls();
-		bootstrapRepoState();
-
-		let workspaceHydrated = false;
-		const unsubscribe = repoState.subscribe((state) => {
-			if (!state.initialized) return;
-			syncWorkspaceWithFiles(state.files);
-			if (!workspaceHydrated) {
-				workspaceHydrated = true;
-				void hydrateWorkspaceSession();
-			}
+$effect(() => {
+	if (typeof window === "undefined") return;
+	const timer = setTimeout(() => {
+		writeStorageJson(UI_STORAGE_KEY, {
+			workspaceVisible,
+			collapsedFolders: Array.from(collapsedFolders),
 		});
+	}, 120);
 
-		const timer = setInterval(() => {
-			if (document.visibilityState === "visible") {
-				refreshRepoState();
+	return () => clearTimeout(timer);
+});
+
+$effect(() => {
+	if (typeof window === "undefined") return;
+	const timer = setTimeout(() => {
+		writeStorageJson("sohwa.settings.v1", {
+			themeMode,
+			editorFontSize,
+			editorTabSize,
+			editorLineHeight,
+			editorWrap,
+			locale: $locale,
+		});
+	}, 120);
+	applyUiPreferences();
+
+	return () => clearTimeout(timer);
+});
+
+$effect(() => {
+	const query = searchQuery.trim();
+	if (!searchDialogOpen || query.length < 2) {
+		searchRequestId += 1;
+		searchMatches = [];
+		searchLoading = false;
+		return;
+	}
+
+	const requestId = ++searchRequestId;
+	searchLoading = true;
+	const timer = setTimeout(async () => {
+		try {
+			const matches = await searchContent(query);
+			if (requestId === searchRequestId) {
+				searchMatches = matches;
+				searchLoading = false;
 			}
-		}, 3000);
-
-		const onVisibilityChange = () => {
-			if (document.visibilityState === "visible") {
-				refreshRepoState();
+		} catch {
+			if (requestId === searchRequestId) {
+				searchMatches = [];
+				searchLoading = false;
 			}
-		};
-
-		const onKeyDown = (event: KeyboardEvent) => {
-			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
-				event.preventDefault();
-				searchDialogOpen = true;
-			}
-		};
-
-		window.addEventListener("keydown", onKeyDown);
-		document.addEventListener("visibilitychange", onVisibilityChange);
-
-		return () => {
-			clearInterval(timer);
-			window.removeEventListener("keydown", onKeyDown);
-			document.removeEventListener("visibilitychange", onVisibilityChange);
-			unsubscribe();
-		};
-	});
-
-	$effect(() => {
-		if (typeof window === "undefined") return;
-		window.localStorage.setItem(
-			UI_STORAGE_KEY,
-			JSON.stringify({
-				workspaceVisible,
-				collapsedFolders: Array.from(collapsedFolders)
-			})
-		);
-	});
-
-	$effect(() => {
-		if (typeof window === "undefined") return;
-		window.localStorage.setItem(
-			"sohwa.settings.v1",
-			JSON.stringify({
-				themeMode,
-				editorFontSize,
-				editorTabSize,
-				editorLineHeight,
-				editorWrap,
-				locale: $locale
-			})
-		);
-		applyUiPreferences();
-	});
-
-	$effect(() => {
-		const query = searchQuery.trim();
-		if (!searchDialogOpen || query.length < 2) {
-			searchMatches = [];
-			searchLoading = false;
-			return;
 		}
+	}, 220);
 
-		searchLoading = true;
-		const timer = setTimeout(async () => {
-			searchMatches = await searchContent(query);
-			searchLoading = false;
-		}, 220);
-
-		return () => clearTimeout(timer);
-	});
+	return () => clearTimeout(timer);
+});
 </script>
 
 <div class="h-screen flex flex-col bg-[#f6f4f0] text-stone-800 overflow-hidden dark:bg-[#111318] dark:text-stone-100">
@@ -393,131 +364,32 @@
 		</aside>
 
 		{#if workspaceVisible}
-			<div class="w-72 border-r border-stone-200 bg-[#f9f8f5] min-h-0 flex flex-col dark:border-zinc-800 dark:bg-zinc-950">
-				<div class="h-10 px-3 border-b border-stone-200 flex items-center justify-between dark:border-zinc-800">
-					<div class="text-left min-w-0">
-						<div class="text-[11px] uppercase tracking-[0.14em] font-semibold text-stone-500">{vaultName($repoState.vaultPath)}</div>
-						<div class="text-[10px] text-stone-400">{$dictionary.workspace}</div>
-					</div>
-					<div class="flex items-center gap-1 text-stone-500">
-						<button type="button" class="p-1 rounded hover:bg-stone-200/70 dark:hover:bg-zinc-700/70" onclick={() => (createDialogOpen = true)} title={$dictionary.newFile}>
-							<FilePlus2 class="size-3.5" />
-						</button>
-					</div>
-				</div>
-
-				<div class="min-h-0 flex-1 overflow-auto px-2 py-2 text-[12px] text-stone-700 dark:text-stone-300">
-					{#if $repoLoading}
-						<div class="px-1.5 py-1 text-stone-500">{$dictionary.loading}</div>
-					{:else if $repoError}
-						<div class="px-1.5 py-1 text-red-600">{$repoError}</div>
-					{:else if $repoState.files.length === 0}
-						<div class="px-1.5 py-1 text-stone-500">{$dictionary.selectFile}</div>
-					{:else}
-						<div class="space-y-0.5">
-							{#each buildExplorerEntries($repoState.files) as entry}
-								{#if entry.isFile}
-									<div class="group relative">
-										<button
-											type="button"
-											class="sidebar-item block w-full text-left pr-14"
-											class:sidebar-item-active={$selectedFilePath === entry.path}
-											style={`padding-left:${entry.depth * 14 + 10}px`}
-											onclick={() => openFile(entry.path)}
-										>
-											{entry.name}
-										</button>
-										{#if $selectedFilePath === entry.path}
-											<div class="absolute right-1 top-1 flex items-center gap-1">
-										<button type="button" class="p-0.5 rounded hover:bg-stone-300/70 dark:hover:bg-zinc-700/70" onclick={() => openRenameDialog(entry.path)}><Pencil class="size-3" /></button>
-										<button type="button" class="p-0.5 rounded hover:bg-stone-300/70 dark:hover:bg-zinc-700/70" onclick={openDeleteDialog}><Trash2 class="size-3" /></button>
-											</div>
-										{/if}
-									</div>
-								{:else}
-									<button
-										type="button"
-										class="sidebar-item block w-full text-left text-stone-500"
-										style={`padding-left:${entry.depth * 14 + 10}px`}
-										onclick={() => toggleFolder(entry.path)}
-									>
-										<span class="inline-flex items-center gap-1">
-											{#if collapsedFolders.has(entry.path)}<ChevronRight class="size-3" />{:else}<ChevronDown class="size-3" />{/if}
-											{entry.name}
-										</span>
-									</button>
-								{/if}
-							{/each}
-						</div>
-					{/if}
-				</div>
-			</div>
+			<WorkspaceExplorer
+				vaultPath={$repoState.vaultPath}
+				repoLoading={$repoLoading}
+				repoError={$repoError}
+				files={$repoState.files}
+				selectedFilePath={$selectedFilePath}
+				{collapsedFolders}
+				onToggleFolder={toggleFolder}
+				onOpenFile={(path) => void openFile(path)}
+				onOpenCreate={() => (createDialogOpen = true)}
+				onOpenRename={openRenameDialog}
+				onOpenDelete={openDeleteDialog}
+			/>
 		{/if}
 
 		<main class="flex-1 min-w-0 min-h-0 bg-[#fcfbf8] dark:bg-zinc-950">{@render children()}</main>
 	</div>
 
-	<Dialog.Root bind:open={searchDialogOpen}>
-		<Dialog.Portal>
-			<Dialog.Overlay class="fixed inset-0 bg-stone-900/30 dark:bg-black/55" />
-			<Dialog.Content class="fixed left-1/2 top-[18%] w-[580px] -translate-x-1/2 rounded-xl border border-stone-200 bg-white p-2 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
-				{@const fileResults = fileSearchResults(searchQuery, $repoState.files)}
-				{@const hasFiles = fileResults.length > 0}
-				{@const hasContent = searchMatches.length > 0}
-				{@const showContentSection = searchLoading || hasContent}
-				<Command.Root label={$dictionary.searchFiles} class="rounded-md" shouldFilter={false}>
-					<Command.Input bind:value={searchQuery} placeholder={$dictionary.searchPlaceholder} class="h-10 w-full border-b border-stone-200 px-3 text-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-stone-100" />
-					<Command.List class="max-h-72 overflow-auto py-1">
-						{#if hasFiles}
-						<Command.Group>
-							<Command.GroupHeading class="px-3 py-1 text-[10px] uppercase tracking-[0.12em] text-stone-400 dark:text-stone-500">{$dictionary.files}</Command.GroupHeading>
-							<Command.GroupItems>
-								{#each fileResults as file}
-									<Command.Item
-										value={file}
-									class="px-3 py-2 text-sm text-stone-700 rounded-md mx-1 cursor-pointer data-[highlighted]:bg-stone-100 dark:text-stone-200 dark:data-[highlighted]:bg-zinc-800"
-										onSelect={() => {
-											openFile(file);
-											searchDialogOpen = false;
-										}}
-									>
-										{file}
-									</Command.Item>
-								{/each}
-							</Command.GroupItems>
-						</Command.Group>
-						{/if}
-
-						{#if showContentSection}
-						<Command.Group>
-							<Command.GroupHeading class="px-3 py-1 text-[10px] uppercase tracking-[0.12em] text-stone-400 dark:text-stone-500">{$dictionary.content}</Command.GroupHeading>
-							<Command.GroupItems>
-								{#if searchLoading}
-									<div class="px-3 py-2 text-xs text-stone-500">{$dictionary.searching}</div>
-								{:else if hasContent}
-									{#each searchMatches as match}
-										<Command.Item
-											value={`${match.path}:${match.line}:${match.column}`}
-											keywords={[match.preview]}
-									class="px-3 py-2 text-sm text-stone-700 rounded-md mx-1 cursor-pointer data-[highlighted]:bg-stone-100 dark:text-stone-200 dark:data-[highlighted]:bg-zinc-800"
-											onSelect={() => {
-												openFile(match.path);
-												searchDialogOpen = false;
-											}}
-										>
-											<div class="truncate">{match.path}:{match.line}:{match.column}</div>
-											<div class="text-[11px] text-stone-500 truncate">{match.preview}</div>
-										</Command.Item>
-									{/each}
-								{/if}
-							</Command.GroupItems>
-						</Command.Group>
-						{/if}
-					</Command.List>
-				</Command.Root>
-			</Dialog.Content>
-		</Dialog.Portal>
-	</Dialog.Root>
+	<SearchDialog
+		bind:open={searchDialogOpen}
+		bind:query={searchQuery}
+		{searchLoading}
+		searchMatches={searchMatches}
+		files={$repoState.files}
+		onSelectFile={(path) => void openFile(path)}
+	/>
 
 	<Dialog.Root bind:open={sourceControlDialogOpen}>
 		<Dialog.Portal>
@@ -528,97 +400,14 @@
 		</Dialog.Portal>
 	</Dialog.Root>
 
-	<Dialog.Root bind:open={settingsDialogOpen}>
-		<Dialog.Portal>
-			<Dialog.Overlay class="fixed inset-0 bg-stone-900/30 dark:bg-black/55" />
-			<Dialog.Content class="fixed right-4 top-[56px] w-[420px] rounded-xl border border-stone-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
-				<Dialog.Title class="text-sm font-semibold text-stone-800 dark:text-stone-100">{$dictionary.settings}</Dialog.Title>
-				<div class="mt-3 space-y-3 text-[12px]">
-					<div class="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/70">
-						<div class="text-[11px] uppercase tracking-[0.1em] text-stone-500 dark:text-stone-400 mb-2">{$dictionary.appLanguage}</div>
-						<div class="inline-flex rounded border border-stone-300 overflow-hidden dark:border-zinc-600">
-							<button
-								type="button"
-								class="px-2.5 py-1 transition-colors"
-								class:bg-stone-900={$locale === "es"}
-								class:text-white={$locale === "es"}
-								class:bg-transparent={$locale !== "es"}
-								class:text-stone-700={$locale !== "es"}
-								class:dark:bg-stone-100={$locale === "es"}
-								class:dark:text-zinc-900={$locale === "es"}
-								class:dark:text-stone-200={$locale !== "es"}
-								onclick={() => locale.set("es")}
-							>
-								ES
-							</button>
-							<button
-								type="button"
-								class="px-2.5 py-1 transition-colors"
-								class:bg-stone-900={$locale === "en"}
-								class:text-white={$locale === "en"}
-								class:bg-transparent={$locale !== "en"}
-								class:text-stone-700={$locale !== "en"}
-								class:dark:bg-stone-100={$locale === "en"}
-								class:dark:text-zinc-900={$locale === "en"}
-								class:dark:text-stone-200={$locale !== "en"}
-								onclick={() => locale.set("en")}
-							>
-								EN
-							</button>
-						</div>
-					</div>
-					<div class="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/70">
-						<div class="text-[11px] uppercase tracking-[0.1em] text-stone-500 dark:text-stone-400 mb-2">{$dictionary.editorAppearance}</div>
-						<div class="text-stone-500 dark:text-stone-400 mb-1">{$dictionary.theme}</div>
-						<div class="grid grid-cols-3 gap-2">
-							<button type="button" class="rounded-lg border p-2 text-left transition-colors border-stone-300 bg-white dark:border-zinc-600 dark:bg-zinc-900" class:ring-2={themeMode === "light"} class:ring-stone-400={themeMode === "light"} onclick={() => (themeMode = "light")}>
-								<div class="h-8 rounded border border-stone-200 bg-stone-100 mb-1"></div>
-								<div class="text-[11px] text-stone-700 dark:text-stone-200">{$dictionary.themeLightCard}</div>
-							</button>
-							<button type="button" class="rounded-lg border p-2 text-left transition-colors border-stone-300 bg-white dark:border-zinc-600 dark:bg-zinc-900" class:ring-2={themeMode === "dark"} class:ring-emerald-400={themeMode === "dark"} onclick={() => (themeMode = "dark")}>
-								<div class="h-8 rounded border border-zinc-700 bg-zinc-900 mb-1"></div>
-								<div class="text-[11px] text-stone-700 dark:text-stone-200">{$dictionary.themeDarkCard}</div>
-							</button>
-							<button type="button" class="rounded-lg border p-2 text-left transition-colors border-stone-300 bg-white dark:border-zinc-600 dark:bg-zinc-900" class:ring-2={themeMode === "system"} class:ring-sky-400={themeMode === "system"} onclick={() => (themeMode = "system")}>
-								<div class="h-8 rounded border border-stone-300 bg-linear-to-r from-stone-100 to-zinc-900 mb-1"></div>
-								<div class="text-[11px] text-stone-700 dark:text-stone-200">{$dictionary.themeSystemCard}</div>
-							</button>
-						</div>
-
-						<div class="mt-3 grid grid-cols-2 gap-2">
-							<label class="text-stone-500 dark:text-stone-400">{$dictionary.editorFontSize}
-								<select bind:value={editorFontSize} class="mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-stone-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-stone-200">
-									{#each FONT_SIZE_OPTIONS as size}
-										<option value={size}>{size}px</option>
-									{/each}
-								</select>
-							</label>
-							<label class="text-stone-500 dark:text-stone-400">{$dictionary.editorTabSize}
-								<select bind:value={editorTabSize} class="mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-stone-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-stone-200">
-									{#each TAB_SIZE_OPTIONS as tabSize}
-										<option value={tabSize}>{tabSize}</option>
-									{/each}
-								</select>
-							</label>
-							<label class="text-stone-500 dark:text-stone-400">{$dictionary.editorLineHeight}
-								<select bind:value={editorLineHeight} class="mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-stone-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-stone-200">
-									<option value="compact">{$dictionary.compact}</option>
-									<option value="comfortable">{$dictionary.comfortable}</option>
-									<option value="spacious">{$dictionary.spacious}</option>
-								</select>
-							</label>
-							<label class="text-stone-500 dark:text-stone-400">{$dictionary.editorWrap}
-								<select bind:value={editorWrap} class="mt-1 h-8 w-full rounded-md border border-stone-300 bg-white px-2 text-stone-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-stone-200">
-									<option value="wrap">{$dictionary.enabled}</option>
-									<option value="nowrap">{$dictionary.disabled}</option>
-								</select>
-							</label>
-						</div>
-					</div>
-				</div>
-			</Dialog.Content>
-		</Dialog.Portal>
-	</Dialog.Root>
+	<SettingsDialog
+		bind:open={settingsDialogOpen}
+		bind:themeMode
+		bind:editorFontSize
+		bind:editorTabSize
+		bind:editorLineHeight
+		bind:editorWrap
+	/>
 
 	<Dialog.Root bind:open={cloudDialogOpen}>
 		<Dialog.Portal>

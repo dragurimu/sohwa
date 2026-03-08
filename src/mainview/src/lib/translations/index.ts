@@ -7,7 +7,7 @@ type Dictionary = Record<string, string>;
 const LOCALE_KEY = "sohwa.locale.v1";
 
 const dictionaries: Record<Locale, Dictionary> = {
-		es: {
+	es: {
 		workspace: "Workspace",
 		explorer: "Explorador",
 		notes: "Notas",
@@ -79,12 +79,12 @@ const dictionaries: Record<Locale, Dictionary> = {
 		newFile: "Nuevo archivo",
 		renameMove: "Renombrar / mover",
 		deleteFile: "Eliminar archivo",
-		searchFiles: "Buscar archivos"
-		,
+		searchFiles: "Buscar archivos",
 		files: "Archivos",
 		content: "Contenido",
 		searchPlaceholder: "README.md / texto dentro del markdown",
-		cloudTunnelDescription: "Comparte una URL temporal usando Cloudflare Tunnel para edicion colaborativa simple.",
+		cloudTunnelDescription:
+			"Comparte una URL temporal usando Cloudflare Tunnel para edicion colaborativa simple.",
 		creating: "Creando...",
 		saving: "Guardando...",
 		deleting: "Eliminando...",
@@ -109,11 +109,12 @@ const dictionaries: Record<Locale, Dictionary> = {
 		saveChangesTitle: "Guardar cambios",
 		sourceControlTitle: "Control de fuente",
 		syncProvidersTitle: "Proveedores de sync",
-		cloudFeatureDescription: "Conecta un remoto para respaldar y sincronizar tus notas.",
-		collaborationFeatureDescription: "Comparte una URL temporal para editar juntos con tu equipo.",
+		cloudFeatureDescription:
+			"Conecta un remoto para respaldar y sincronizar tus notas.",
+		collaborationFeatureDescription:
+			"Comparte una URL temporal para editar juntos con tu equipo.",
 		appLanguage: "Idioma de la app",
-		editorAppearance: "Apariencia del editor"
-		,
+		editorAppearance: "Apariencia del editor",
 		editorFontSize: "Tamano de fuente",
 		editorLineHeight: "Altura de linea",
 		editorTabSize: "Tab size",
@@ -125,9 +126,9 @@ const dictionaries: Record<Locale, Dictionary> = {
 		disabled: "Desactivado",
 		themeLightCard: "Claro",
 		themeDarkCard: "Oscuro",
-		themeSystemCard: "Sistema"
+		themeSystemCard: "Sistema",
 	},
-		en: {
+	en: {
 		workspace: "Workspace",
 		explorer: "Explorer",
 		notes: "Notes",
@@ -203,7 +204,8 @@ const dictionaries: Record<Locale, Dictionary> = {
 		files: "Files",
 		content: "Content",
 		searchPlaceholder: "README.md / text inside markdown",
-		cloudTunnelDescription: "Share a temporary URL through Cloudflare Tunnel for lightweight collaborative editing.",
+		cloudTunnelDescription:
+			"Share a temporary URL through Cloudflare Tunnel for lightweight collaborative editing.",
 		creating: "Creating...",
 		saving: "Saving...",
 		deleting: "Deleting...",
@@ -228,11 +230,12 @@ const dictionaries: Record<Locale, Dictionary> = {
 		saveChangesTitle: "Save changes",
 		sourceControlTitle: "Source control",
 		syncProvidersTitle: "Sync providers",
-		cloudFeatureDescription: "Connect a remote provider to back up and sync your notes.",
-		collaborationFeatureDescription: "Share a temporary URL to edit with your team in real time.",
+		cloudFeatureDescription:
+			"Connect a remote provider to back up and sync your notes.",
+		collaborationFeatureDescription:
+			"Share a temporary URL to edit with your team in real time.",
 		appLanguage: "App language",
-		editorAppearance: "Editor appearance"
-		,
+		editorAppearance: "Editor appearance",
 		editorFontSize: "Font size",
 		editorLineHeight: "Line height",
 		editorTabSize: "Tab size",
@@ -244,8 +247,8 @@ const dictionaries: Record<Locale, Dictionary> = {
 		disabled: "Disabled",
 		themeLightCard: "Light",
 		themeDarkCard: "Dark",
-		themeSystemCard: "System"
-	}
+		themeSystemCard: "System",
+	},
 };
 
 function initialLocale(): Locale {

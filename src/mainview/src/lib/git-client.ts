@@ -1,8 +1,8 @@
 import {
-	getElectrobunRpc,
 	type CommitHistoryEntry,
+	getElectrobunRpc,
 	type RepoState,
-	type SearchContentMatch
+	type SearchContentMatch,
 } from "$lib/electrobun-rpc";
 
 const EMPTY_REPO_STATE: RepoState = {
@@ -12,7 +12,7 @@ const EMPTY_REPO_STATE: RepoState = {
 	files: [],
 	changes: [],
 	changedCount: 0,
-	stagedCount: 0
+	stagedCount: 0,
 };
 
 export async function ensureRepository(vaultPath?: string) {
@@ -22,7 +22,9 @@ export async function ensureRepository(vaultPath?: string) {
 	return rpc.request.ensureRepo({ vaultPath });
 }
 
-export async function getRepositoryState(vaultPath?: string): Promise<RepoState> {
+export async function getRepositoryState(
+	vaultPath?: string,
+): Promise<RepoState> {
 	const rpc = await getElectrobunRpc();
 	if (!rpc) return EMPTY_REPO_STATE;
 
@@ -36,7 +38,11 @@ export async function readVaultFile(path: string, vaultPath?: string) {
 	return rpc.request.readFile({ path, vaultPath });
 }
 
-export async function writeVaultFile(path: string, content: string, vaultPath?: string) {
+export async function writeVaultFile(
+	path: string,
+	content: string,
+	vaultPath?: string,
+) {
 	const rpc = await getElectrobunRpc();
 	if (!rpc) return { path };
 
@@ -94,7 +100,9 @@ export async function unstageAll(vaultPath?: string) {
 	return rpc.request.unstageAll({ vaultPath });
 }
 
-export async function getCommitHistory(vaultPath?: string): Promise<CommitHistoryEntry[]> {
+export async function getCommitHistory(
+	vaultPath?: string,
+): Promise<CommitHistoryEntry[]> {
 	const rpc = await getElectrobunRpc();
 	if (!rpc) return [];
 
@@ -102,26 +110,41 @@ export async function getCommitHistory(vaultPath?: string): Promise<CommitHistor
 	return result.entries;
 }
 
-export async function renameFile(fromPath: string, toPath: string, vaultPath?: string) {
+export async function renameFile(
+	fromPath: string,
+	toPath: string,
+	vaultPath?: string,
+) {
 	const rpc = await getElectrobunRpc();
 	if (!rpc) return { fromPath, toPath };
 
 	return rpc.request.renameFile({ fromPath, toPath, vaultPath });
 }
 
-export async function getFileAtCommit(path: string, oid: string, vaultPath?: string) {
+export async function getFileAtCommit(
+	path: string,
+	oid: string,
+	vaultPath?: string,
+) {
 	const rpc = await getElectrobunRpc();
 	if (!rpc) return { path, oid, content: "" };
 
 	return rpc.request.getFileAtCommit({ path, oid, vaultPath });
 }
 
-export async function searchContent(query: string, vaultPath?: string): Promise<SearchContentMatch[]> {
+export async function searchContent(
+	query: string,
+	vaultPath?: string,
+): Promise<SearchContentMatch[]> {
 	const rpc = await getElectrobunRpc();
 	if (!rpc) return [];
 
-	const result = await rpc.request.searchContent({ query, vaultPath, limit: 60 });
+	const result = await rpc.request.searchContent({
+		query,
+		vaultPath,
+		limit: 60,
+	});
 	return result.matches;
 }
 
-export { type RepoState };
+export type { RepoState };

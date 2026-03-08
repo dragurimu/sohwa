@@ -1,5 +1,9 @@
 import { writable } from "svelte/store";
-import { ensureRepository, getRepositoryState, type RepoState } from "$lib/git-client";
+import {
+	ensureRepository,
+	getRepositoryState,
+	type RepoState,
+} from "$lib/git-client";
 
 const INITIAL_STATE: RepoState = {
 	vaultPath: "",
@@ -8,7 +12,7 @@ const INITIAL_STATE: RepoState = {
 	files: [],
 	changes: [],
 	changedCount: 0,
-	stagedCount: 0
+	stagedCount: 0,
 };
 
 export const repoState = writable<RepoState>(INITIAL_STATE);
@@ -24,7 +28,11 @@ export async function bootstrapRepoState(vaultPath?: string) {
 		const state = await getRepositoryState(vaultPath);
 		repoState.set(state);
 	} catch (error) {
-		repoError.set(error instanceof Error ? error.message : "No se pudo inicializar el repositorio.");
+		repoError.set(
+			error instanceof Error
+				? error.message
+				: "No se pudo inicializar el repositorio.",
+		);
 	} finally {
 		repoLoading.set(false);
 	}
@@ -36,6 +44,10 @@ export async function refreshRepoState(vaultPath?: string) {
 		repoState.set(state);
 		repoError.set(null);
 	} catch (error) {
-		repoError.set(error instanceof Error ? error.message : "No se pudo leer el estado de git.");
+		repoError.set(
+			error instanceof Error
+				? error.message
+				: "No se pudo leer el estado de git.",
+		);
 	}
 }

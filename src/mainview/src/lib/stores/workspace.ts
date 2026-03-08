@@ -20,7 +20,10 @@ type DocumentState = {
 	error: string | null;
 };
 
-const DEFAULT_PANES = { left: null as string | null, right: null as string | null };
+const DEFAULT_PANES = {
+	left: null as string | null,
+	right: null as string | null,
+};
 const STORAGE_KEY = "sohwa.workspace.v1";
 
 export const openTabs = writable<string[]>([]);
@@ -29,7 +32,12 @@ export const paneSplit = writable(false);
 export const activeTabs = writable({ ...DEFAULT_PANES });
 export const focusedPane = writable<PaneId>("left");
 export const selectedFilePath = writable("");
-export const cursorState = writable<CursorState>({ path: "", line: 1, column: 1, offset: 0 });
+export const cursorState = writable<CursorState>({
+	path: "",
+	line: 1,
+	column: 1,
+	offset: 0,
+});
 
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -59,7 +67,7 @@ function persistState() {
 		openTabs: get(openTabs),
 		activeTabs: get(activeTabs),
 		paneSplit: get(paneSplit),
-		focusedPane: get(focusedPane)
+		focusedPane: get(focusedPane),
 	};
 
 	window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -78,8 +86,8 @@ function setDocument(path: string, update: Partial<DocumentState>) {
 			...state,
 			[path]: {
 				...current,
-				...update
-			}
+				...update,
+			},
 		};
 	});
 }
@@ -98,8 +106,8 @@ async function ensureDocument(path: string) {
 			snapshot: "",
 			loading: true,
 			saving: false,
-			error: null
-		}
+			error: null,
+		},
 	}));
 
 	try {
@@ -108,14 +116,15 @@ async function ensureDocument(path: string) {
 			content: result.content,
 			snapshot: result.content,
 			loading: false,
-			error: null
+			error: null,
 		});
 	} catch (error) {
 		setDocument(path, {
 			content: "",
 			snapshot: "",
 			loading: false,
-			error: error instanceof Error ? error.message : "No se pudo leer el archivo."
+			error:
+				error instanceof Error ? error.message : "No se pudo leer el archivo.",
 		});
 	}
 }
@@ -135,7 +144,10 @@ async function saveDocumentNow(path: string) {
 	} catch (error) {
 		setDocument(path, {
 			saving: false,
-			error: error instanceof Error ? error.message : "No se pudo guardar el archivo."
+			error:
+				error instanceof Error
+					? error.message
+					: "No se pudo guardar el archivo.",
 		});
 	}
 }
@@ -161,7 +173,9 @@ export async function openFile(path: string, pane?: PaneId) {
 	const normalized = normalizePath(path);
 	const targetPane = pane ?? get(focusedPane);
 
-	openTabs.update((tabs) => (tabs.includes(normalized) ? tabs : [...tabs, normalized]));
+	openTabs.update((tabs) =>
+		tabs.includes(normalized) ? tabs : [...tabs, normalized],
+	);
 	await ensureDocument(normalized);
 	setPaneSelection(normalized, targetPane);
 	persistState();
@@ -248,7 +262,12 @@ export function updateDocumentContent(path: string, content: string) {
 	scheduleAutosave(path);
 }
 
-export function setCursorState(path: string, line: number, column: number, offset: number) {
+export function setCursorState(
+	path: string,
+	line: number,
+	column: number,
+	offset: number,
+) {
 	cursorState.set({ path, line, column, offset });
 }
 
@@ -293,7 +312,7 @@ export function setPaneSplit(open: boolean) {
 	persistState();
 }
 
-	export function syncWorkspaceWithFiles(files: string[]) {
+export function syncWorkspaceWithFiles(files: string[]) {
 	const normalizedSet = new Set(files.map((file) => normalizePath(file)));
 	const tabs = get(openTabs);
 
@@ -317,8 +336,12 @@ if (typeof window !== "undefined") {
 
 		if (persisted.activeTabs) {
 			activeTabs.set({
-				left: persisted.activeTabs.left ? normalizePath(persisted.activeTabs.left) : null,
-				right: persisted.activeTabs.right ? normalizePath(persisted.activeTabs.right) : null
+				left: persisted.activeTabs.left
+					? normalizePath(persisted.activeTabs.left)
+					: null,
+				right: persisted.activeTabs.right
+					? normalizePath(persisted.activeTabs.right)
+					: null,
 			});
 		}
 
@@ -330,7 +353,11 @@ if (typeof window !== "undefined") {
 			focusedPane.set(persisted.focusedPane);
 		}
 
-		const initialPath = (persisted.activeTabs?.[persisted.focusedPane ?? "left"] ?? persisted.activeTabs?.left ?? "") || "";
+		const initialPath =
+			(persisted.activeTabs?.[persisted.focusedPane ?? "left"] ??
+				persisted.activeTabs?.left ??
+				"") ||
+			"";
 		selectedFilePath.set(initialPath);
 	}
 }
